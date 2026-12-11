@@ -82,7 +82,9 @@ jobs:
           import json, os
           cfg = json.load(open("build-system/template_minimal_development_configuration.json"))
           cfg.update({
-              "bundle_id": os.environ["TG_BUNDLE_ID"],
+              # 假签名 profile 的 application-identifier 固定是 C67CF9S4VU.ph.telegra.Telegraph，
+              # 所以编译阶段必须用官方包名，构建完再把 IPA 改成 TG_BUNDLE_ID
+              "bundle_id": "ph.telegra.Telegraph",
               "api_id": os.environ["TG_API_ID"],
               "api_hash": os.environ["TG_API_HASH"],
               # 假签名证书固定 team_id，不要换成自己的
@@ -116,7 +118,7 @@ jobs:
             --buildNumber="$BN" \
             --outputBuildArtifactsPath="$GITHUB_WORKSPACE/build/artifacts"
 
-      - name: 收集 IPA
+      - name: 收集 IPA 并改包名
         id: ipa
         run: |
           set -euo pipefail
@@ -125,9 +127,44 @@ jobs:
             echo "::error::没有找到 IPA，检查上面的编译日志"
             exit 1
           fi
-          cp "$IPA" build/artifacts/Telegram-unsigned.ipa
-          ls -lh build/artifacts/
-          echo "path=build/artifacts/Telegram-unsigned.ipa" >> "$GITHUB_OUTPUT"
+          echo "原始 IPA: $IPA"
+
+          rm -rf /tmp/ipa-work && mkdir -p /tmp/ipa-work
+          ditto -x -k "$IPA" /tmp/ipa-work
+          cd /tmp/ipa-work
+
+          python3 - "$TG_BUNDLE_ID" <<'PY'
+          import plistlib, sys, glob
+          bundle = sys.argv[1]
+          old = "ph.telegra.Telegraph"
+          patched = 0
+          for info in glob.glob("Payload/**/Info.plist", recursive=True):
+              with open(info, "rb") as f:
+                  p = plistlib.load(f)
+              bid = p.get("CFBundleIdentifier", "")
+              if bid == old:
+                  new = bundle
+              elif bid.startswith(old + "."):
+                  new = bundle + bid[len(old):]
+              else:
+                  continue
+              p["CFBundleIdentifier"] = new
+              with open(info, "wb") as f:
+                  plistlib.dump(p, f)
+              patched += 1
+              print("改包名:", bid, "->", new)
+          print("共修改", patched, "个 Info.plist")
+          assert patched > 0, "没有找到需要改包名的 Info.plist"
+          PY
+
+          # 删掉假签名留下的描述文件，避免全能签因 bundle id 对不上报错
+          find Payload -name embedded.mobileprovision -delete
+          find Payload -name _CodeSignature -type d -prune -exec rm -rf {} + 2>/dev/null || true
+
+          OUT="$GITHUB_WORKSPACE/build/artifacts/Kelegram-unsigned.ipa"
+          ditto -c -k --sequesterRsrc --keepParent Payload "$OUT"
+          ls -lh "$OUT"
+          echo "path=$OUT" >> "$GITHUB_OUTPUT"
 
       - name: 发布到 Release
         env:
@@ -136,10 +173,10 @@ jobs:
           set -euo pipefail
           TAG="build-$BUILD_NUMBER"
           gh release delete "$TAG" --yes >/dev/null 2>&1 || true
-          gh release create "$TAG" "build/artifacts/Telegram-unsigned.ipa" \
-            --title "Telegram $BUILD_NUMBER (unsigned)" \
-            --notes "未签名 IPA。文件：Telegram-unsigned.ipa。用「全能签」或 SideStore 自签安装。"
-          URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/Telegram-unsigned.ipa"
+          gh release create "$TAG" "${{ steps.ipa.outputs.path }}" \
+            --title "Kelegram $BUILD_NUMBER (unsigned)" \
+            --notes "未签名 IPA，包名 ${{ env.TG_BUNDLE_ID }}。用「全能签」或 SideStore 自签安装。"
+          URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/Kelegram-unsigned.ipa"
           echo "### 构建完成" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "下载地址：$URL" >> "$GITHUB_STEP_SUMMARY"
