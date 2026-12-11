@@ -1,0 +1,21 @@
+name: Runner Capacity Probe
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        os: [macos-26, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - name: 报告机器与 Xcode
+        run: |
+          echo "runner=${{ matrix.os }}"
+          sw_vers
+          ls /Applications | grep -i "^Xcode" || true
+          xcodebuild -version || true
