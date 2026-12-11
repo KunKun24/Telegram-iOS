@@ -2,6 +2,7 @@ import Foundation
 import NaturalLanguage
 import SwiftSignalKit
 import TelegramCore
+import TelegramUIPreferences
 import AccountContext
 import TelegramUIPreferences
 
@@ -289,16 +290,25 @@ public func translateMessageIds(context: AccountContext, messageIds: [EngineMess
             }
         }
         
+        ButtonTranslationStore.shared.targetLanguage = toLang
         let translationConfiguration = TranslationConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 })
         var enableLocalIfPossible = false
-        switch translationConfiguration.auto {
-        case .system:
+        if AITranslationSettingsStore.shared.isReady {
+            // 已配置 AI：强制走本地翻译通道，由 AITranslationService 接管。
             if #available(iOS 18.0, *) {
                 enableLocalIfPossible = true
             }
-        default:
-            break
+        } else {
+            switch translationConfiguration.auto {
+            case .system:
+                if #available(iOS 18.0, *) {
+                    enableLocalIfPossible = true
+                }
+            default:
+                break
+            }
         }
+        ButtonTranslationStore.shared.targetLanguage = toLang
         return context.engine.messages.translateMessages(messageIds: messageIdsToTranslate, fromLang: fromLang, toLang: toLang, enableLocalIfPossible: enableLocalIfPossible)
         |> `catch` { _ -> Signal<Never, NoError> in
             return .complete()

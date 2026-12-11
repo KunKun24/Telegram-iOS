@@ -4,6 +4,7 @@ import AsyncDisplayKit
 import TelegramCore
 import Display
 import TelegramPresentationData
+import TelegramUIPreferences
 import AccountContext
 import WallpaperBackgroundNode
 import UrlHandling
@@ -542,6 +543,14 @@ private final class ChatMessageActionButtonNode: ASDisplayNode {
                 }
             }
             
+            if !isStarsPayment {
+                if let translatedTitle = ButtonTranslationStore.shared.translatedTitle(title) {
+                    title = translatedTitle
+                } else {
+                    ButtonTranslationStore.shared.pretranslate([title])
+                }
+            }
+
             let attributedTitle: NSAttributedString
             if isStarsPayment {
                 let updatedTitle = title.replacingOccurrences(of: "⭐️", with: " # ")

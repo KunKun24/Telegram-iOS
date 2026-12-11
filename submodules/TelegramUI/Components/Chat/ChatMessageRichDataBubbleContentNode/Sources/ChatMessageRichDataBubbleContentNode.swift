@@ -19,6 +19,14 @@ import StreamingTextReveal
 import ShimmeringLinkNode
 import WalletContext
 
+private func translatedButtonTitle(_ text: String) -> String {
+    if let translated = ButtonTranslationStore.shared.translatedTitle(text) {
+        return translated
+    }
+    ButtonTranslationStore.shared.pretranslate([text])
+    return text
+}
+
 public class ChatMessageRichDataBubbleContentNode: ChatMessageBubbleContentNode {
     public final class ContainerNode: ASDisplayNode {
     }
@@ -1616,7 +1624,7 @@ public class ChatMessageRichDataBubbleContentNode: ChatMessageBubbleContentNode 
                                 // can occur on a page button, so .text (which would sendMessage) is
                                 // unreachable here.
                                 self.performRichTextButtonAction?(ReplyMarkupButton(
-                                    title: button.text.plainText,
+                                    title: translatedButtonTitle(button.text.plainText),
                                     titleWhenForwarded: nil,
                                     action: button.action,
                                     style: nil
@@ -2151,7 +2159,7 @@ public class ChatMessageRichDataBubbleContentNode: ChatMessageBubbleContentNode 
                         // bot-button handler expects. Only InlineButtonType-derived actions can occur
                         // on a page button, so .text (which would sendMessage) is unreachable here.
                         self.performRichTextButtonAction?(ReplyMarkupButton(
-                            title: actionItem.button.text.plainText,
+                            title: translatedButtonTitle(actionItem.button.text.plainText),
                             titleWhenForwarded: nil,
                             action: actionItem.button.action,
                             style: nil

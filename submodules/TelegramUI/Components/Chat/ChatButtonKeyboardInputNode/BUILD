@@ -11,6 +11,7 @@ swift_library(
     ],
     deps = [
         "//submodules/Display",
+        "//submodules/TelegramUIPreferences",
         "//submodules/AsyncDisplayKit",
         "//submodules/TelegramCore",
         "//submodules/SSignalKit/SwiftSignalKit",

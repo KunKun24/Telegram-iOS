@@ -14,24 +14,30 @@ import TranslateUI
 private final class TranslationSettingsControllerArguments {
     let context: AccountContext
     let updateLanguageSelected: (String, Bool) -> Void
+    let openAISettings: () -> Void
     
-    init(context: AccountContext, updateLanguageSelected: @escaping (String, Bool) -> Void) {
+    init(context: AccountContext, updateLanguageSelected: @escaping (String, Bool) -> Void, openAISettings: @escaping () -> Void) {
         self.context = context
         self.updateLanguageSelected = updateLanguageSelected
+        self.openAISettings = openAISettings
     }
 }
 
 private enum TranslationSettingsControllerSection: Int32 {
     case languages
+    case ai = 1
 }
 
 private enum TranslationSettingsControllerEntry: ItemListNodeEntry {
     case language(Int32, PresentationTheme, String, String,  Bool, String)
+    case aiSettings(Int32, PresentationTheme, String)
    
     var section: ItemListSectionId {
         switch self {
         case .language:
             return TranslationSettingsControllerSection.languages.rawValue
+        case .aiSettings:
+            return TranslationSettingsControllerSection.ai.rawValue
         }
     }
     
@@ -39,17 +45,25 @@ private enum TranslationSettingsControllerEntry: ItemListNodeEntry {
         switch self {
             case let .language(index, _, _, _, _, _):
                 return index
+            case let .aiSettings(index, _, _):
+                return 100000 + index
         }
     }
     
     static func ==(lhs: TranslationSettingsControllerEntry, rhs: TranslationSettingsControllerEntry) -> Bool {
         switch lhs {
-            case let .language(lhsIndex, lhsTheme, lhsTitle, lhsSubtitle, lhsValue, lhsCode):
-                if case let .language(rhsIndex, rhsTheme, rhsTitle, rhsSubtitle, rhsValue, rhsCode) = rhs, lhsIndex == rhsIndex, lhsTheme === rhsTheme, lhsTitle == rhsTitle, lhsSubtitle == rhsSubtitle, lhsValue == rhsValue, lhsCode == rhsCode {
-                    return true
-                } else {
-                    return false
-                }
+        case let .language(lhsIndex, lhsTheme, lhsTitle, lhsSubtitle, lhsValue, lhsCode):
+            if case let .language(rhsIndex, rhsTheme, rhsTitle, rhsSubtitle, rhsValue, rhsCode) = rhs, lhsIndex == rhsIndex, lhsTheme === rhsTheme, lhsTitle == rhsTitle, lhsSubtitle == rhsSubtitle, lhsValue == rhsValue, lhsCode == rhsCode {
+                return true
+            } else {
+                return false
+            }
+        case let .aiSettings(lhsIndex, lhsTheme, lhsTitle):
+            if case let .aiSettings(rhsIndex, rhsTheme, rhsTitle) = rhs, lhsIndex == rhsIndex, lhsTheme === rhsTheme, lhsTitle == rhsTitle {
+                return true
+            } else {
+                return false
+            }
         }
     }
     
@@ -64,6 +78,10 @@ private enum TranslationSettingsControllerEntry: ItemListNodeEntry {
                 return LocalizationListItem(presentationData: presentationData, systemStyle: .glass, id: code, title: title, subtitle: subtitle, checked: value, activity: false, loading: false, editing: LocalizationListItemEditing(editable: false, editing: false, revealed: false, reorderable: false), sectionId: self.section, alwaysPlain: false, action: {
                     arguments.updateLanguageSelected(code, !value)
                 }, setItemWithRevealedOptions: { _, _ in }, removeItem: { _ in })
+            case let .aiSettings(_, _, title):
+                return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: "", sectionId: self.section, style: .blocks, action: {
+                    arguments.openAISettings()
+                })
         }
     }
 }
@@ -105,6 +123,8 @@ private func translationSettingsControllerEntries(theme: PresentationTheme, stri
             index += 1
         }
     }
+    
+    entries.append(.aiSettings(0, theme, "AI 翻译设置"))
   
     return entries
 }
@@ -141,6 +161,10 @@ public func translationSettingsController(context: AccountContext) -> ViewContro
             updated = updated.withUpdatedIgnoredLanguages(updatedIgnoredLanguages)
             return updated
         }).start()
+    }, openAISettings: {
+        if let navigationController = context.sharedContext.mainWindow?.viewController as? NavigationController {
+            navigationController.pushViewController(aiTranslationSettingsController(context: context))
+        }
     })
     
     let enLocale = Locale(identifier: "en")

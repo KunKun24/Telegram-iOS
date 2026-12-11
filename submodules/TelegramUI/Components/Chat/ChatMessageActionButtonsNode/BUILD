@@ -14,6 +14,7 @@ swift_library(
         "//submodules/AsyncDisplayKit",
         "//submodules/TelegramCore",
         "//submodules/Display",
+        "//submodules/TelegramUIPreferences",
         "//submodules/TelegramPresentationData",
         "//submodules/AccountContext",
         "//submodules/WallpaperBackgroundNode",

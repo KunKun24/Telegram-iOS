@@ -696,9 +696,8 @@ extension ChatControllerImpl {
         }
         
         if #available(iOS 18.0, macCatalyst 26.0, *) {   // TranslationSession's availability
-            if engineExperimentalInternalTranslationService == nil, let hostView = self.context.sharedContext.mainWindow?.hostView {
-                let translationService = ExperimentalInternalTranslationServiceImpl(view: hostView.containerView)
-                engineExperimentalInternalTranslationService = translationService
+            if engineExperimentalInternalTranslationService == nil {
+                engineExperimentalInternalTranslationService = AITranslationService(accountContext: self.context)
             }
         }
         

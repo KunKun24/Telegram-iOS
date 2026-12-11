@@ -5,6 +5,7 @@ import AsyncDisplayKit
 import TelegramCore
 import SwiftSignalKit
 import TelegramPresentationData
+import TelegramUIPreferences
 import AccountContext
 import ChatPresentationInterfaceState
 import WallpaperBackgroundNode
@@ -98,7 +99,13 @@ private final class ChatButtonKeyboardInputButtonNode: HighlightTrackingButtonNo
             self.backgroundView.tintColor = theme.overallDarkAppearance ? UIColor(white: 1.0, alpha: 0.25) : UIColor(white: 1.0, alpha: 0.85)
         }
         
-        let title = NSAttributedString(string: button.title, font: Font.regular(16.0), textColor: titleColor, paragraphAlignment: .center)
+        var displayTitle = button.title
+        if let translatedTitle = ButtonTranslationStore.shared.translatedTitle(displayTitle) {
+            displayTitle = translatedTitle
+        } else {
+            ButtonTranslationStore.shared.pretranslate([displayTitle])
+        }
+        let title = NSAttributedString(string: displayTitle, font: Font.regular(16.0), textColor: titleColor, paragraphAlignment: .center)
         
         self.textNode.attributedText = title
         self.accessibilityLabel = title.string
