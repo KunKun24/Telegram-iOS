@@ -38,16 +38,25 @@ jobs:
           done
           echo "Secrets 齐全，开始构建"
 
-      - name: 拉取源码（含子模块）
+      - name: 拉取源码（不含子模块）
         uses: actions/checkout@v4
         with:
-          submodules: recursive
+          submodules: false
           fetch-depth: 0
 
       - name: 修正并同步子模块
         run: |
           set -euo pipefail
-          # fork 场景下相对路径的子模块 URL 会被 sync 归一化到本仓库 origin
+          # 上游 .gitmodules 里 tgcalls 用相对地址 ../tgcalls.git，
+          # fork 后会被解析成 <fork 所有者>/tgcalls（不存在），必须先改回上游绝对地址。
+          python3 - <<'PY'
+          import re
+          path = ".gitmodules"
+          text = open(path, encoding="utf-8").read()
+          text = text.replace("url=../", "url=https://github.com/TelegramMessenger/")
+          text = re.sub(r"url\s*=\s*\.\./", "url = https://github.com/TelegramMessenger/", text)
+          open(path, "w", encoding="utf-8").write(text)
+          PY
           git submodule sync --recursive
           git submodule update --init --recursive
           echo "子模块数量：$(git submodule status --recursive | wc -l)"
