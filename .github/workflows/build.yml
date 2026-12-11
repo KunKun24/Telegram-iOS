@@ -1,109 +1,137 @@
-name: CI
+name: Build Telegram-iOS (unsigned IPA)
 
+# 放到 fork 出来的 Telegram-iOS 仓库里，路径 .github/workflows/build.yml
+# 触发：手动点 Run workflow，或推送到 master
 on:
-  push:
-    branches: [ master ]
-
   workflow_dispatch:
+  push:
+    branches: [master]
+
+# 同一分支只跑一个构建
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
 
 jobs:
   build:
-    runs-on: macos-13
+    # macos-26 = 云端 Mac，免费仓库额度不限
+    runs-on: macos-26
+    # 全量 Bazel 构建约 1 小时，给足 5 小时上限
+    timeout-minutes: 300
+    env:
+      TG_API_ID: ${{ secrets.TG_API_ID }}
+      TG_API_HASH: ${{ secrets.TG_API_HASH }}
+      TG_BUNDLE_ID: ${{ secrets.TG_BUNDLE_ID }}
 
     steps:
-      - uses: actions/checkout@v2
+      - name: 校验 Secrets
+        run: |
+          set -euo pipefail
+          for n in TG_API_ID TG_API_HASH TG_BUNDLE_ID; do
+            if [ -z "$(printenv "$n")" ]; then
+              echo "::error::缺少仓库 Secret：$n（Settings → Secrets and variables → Actions）"
+              exit 1
+            fi
+          done
+          echo "Secrets 齐全，开始构建"
+
+      - name: 拉取源码（含子模块）
+        uses: actions/checkout@v4
         with:
-          submodules: 'recursive'
-          fetch-depth: '0'
+          submodules: recursive
+          fetch-depth: 0
 
-      - name: Set active Xcode path
+      - name: 修正并同步子模块
         run: |
-          XCODE_VERSION=$(cat versions.json | python3 -c 'import json,sys;obj=json.load(sys.stdin);print(obj["xcode"]);')
-          sudo xcode-select -s /Applications/Xcode_$XCODE_VERSION.app/Contents/Developer
+          set -euo pipefail
+          # fork 场景下相对路径的子模块 URL 会被 sync 归一化到本仓库 origin
+          git submodule sync --recursive
+          git submodule update --init --recursive
+          echo "子模块数量：$(git submodule status --recursive | wc -l)"
 
-      - name: Create canonical source directory
+      - name: 选择 Xcode
         run: |
-          set -x
-          sudo mkdir -p /Users/Shared
-          cp -R $GITHUB_WORKSPACE /Users/Shared/
-          mv /Users/Shared/$(basename $GITHUB_WORKSPACE) /Users/Shared/telegram-ios
+          set -euo pipefail
+          WANT=$(python3 -c 'import json;print(json.load(open("versions.json"))["xcode"])')
+          if [ -d "/Applications/Xcode_${WANT}.app" ]; then
+            XC="/Applications/Xcode_${WANT}.app"
+          else
+            XC=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+            echo "::warning::镜像里没有 Xcode ${WANT}，退回使用 ${XC}"
+          fi
+          sudo xcode-select -s "$XC/Contents/Developer"
+          xcodebuild -version
+          sw_vers
 
-      - name: Build the App
+      - name: 生成构建配置
         run: |
-          set -x
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os
+          cfg = json.load(open("build-system/template_minimal_development_configuration.json"))
+          cfg.update({
+              "bundle_id": os.environ["TG_BUNDLE_ID"],
+              "api_id": os.environ["TG_API_ID"],
+              "api_hash": os.environ["TG_API_HASH"],
+              # 假签名证书固定 team_id，不要换成自己的
+              "team_id": "C67CF9S4VU",
+              "is_internal_build": "true",
+              "is_appstore_build": "false",
+              "appstore_id": "0",
+              "enable_siri": False,
+              "enable_icloud": False,
+          })
+          json.dump(cfg, open("build-system/ci-configuration.json", "w"), indent=2, ensure_ascii=False)
+          print(open("build-system/ci-configuration.json").read())
+          PY
 
-          # source code paths are included in the final binary, so we need to make them stable across builds
-          SOURCE_DIR=/Users/Shared/telegram-ios
-
-          # use canonical bazel root
-          BAZEL_USER_ROOT="/private/var/tmp/_bazel_containerhost"
-
-          cd $SOURCE_DIR
-
-          BUILD_NUMBER_OFFSET="$(cat build_number_offset)"
-
-          export APP_VERSION=$(cat versions.json | python3 -c 'import json,sys;obj=json.load(sys.stdin);print(obj["app"]);')
-          export COMMIT_COUNT=$(git rev-list --count HEAD)
-          export COMMIT_COUNT="$(($COMMIT_COUNT+$BUILD_NUMBER_OFFSET))"
-          export BUILD_NUMBER="$COMMIT_COUNT"
-          echo "BUILD_NUMBER=$(echo $BUILD_NUMBER)" >> $GITHUB_ENV
-          echo "APP_VERSION=$(echo $APP_VERSION)" >> $GITHUB_ENV
+      - name: 编译（约 1 小时）
+        run: |
+          set -euo pipefail
+          BN=$(( $(git rev-list --count HEAD) + $(cat build_number_offset) ))
+          echo "BUILD_NUMBER=$BN" >> "$GITHUB_ENV"
 
           python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
+
           python3 -u build-system/Make/Make.py \
-            --bazelUserRoot="$BAZEL_USER_ROOT" \
+            --overrideXcodeVersion \
+            --bazelUserRoot=/private/var/tmp/_bazel_telegram \
+            --cacheDir="$RUNNER_TEMP/telegram-bazel-cache" \
             build \
-            --configurationPath="build-system/appstore-configuration.json" \
+            --configurationPath=build-system/ci-configuration.json \
             --codesigningInformationPath=build-system/fake-codesigning \
             --configuration=release_arm64 \
-            --buildNumber="$BUILD_NUMBER"
+            --buildNumber="$BN" \
+            --outputBuildArtifactsPath="$GITHUB_WORKSPACE/build/artifacts"
 
-          # collect ipa
-          OUTPUT_PATH="build/artifacts"
-          rm -rf "$OUTPUT_PATH"
-          mkdir -p "$OUTPUT_PATH"
-          for f in bazel-out/applebin_ios-ios_arm*-opt-ST-*/bin/Telegram/Telegram.ipa; do
-            cp "$f" $OUTPUT_PATH/
-          done
+      - name: 收集 IPA
+        id: ipa
+        run: |
+          set -euo pipefail
+          IPA=$(find build/artifacts -name '*.ipa' -print -quit)
+          if [ -z "$IPA" ]; then
+            echo "::error::没有找到 IPA，检查上面的编译日志"
+            exit 1
+          fi
+          cp "$IPA" build/artifacts/Telegram-unsigned.ipa
+          ls -lh build/artifacts/
+          echo "path=build/artifacts/Telegram-unsigned.ipa" >> "$GITHUB_OUTPUT"
 
-          # collect dsym
-          mkdir -p build/DSYMs
-          for f in bazel-out/applebin_ios-ios_arm*-opt-ST-*/bin/Telegram/*.dSYM; do
-            cp -R "$f" build/DSYMs/
-          done
-          zip -r "./$OUTPUT_PATH/Telegram.DSYMs.zip" build/DSYMs 1>/dev/null
-
-      - name: Create Release
-        id: create_release
-        uses: actions/create-release@v1
+      - name: 发布到 Release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: build-${{ env.BUILD_NUMBER }}
-          release_name: Telegram ${{ env.APP_VERSION }} (${{ env.BUILD_NUMBER }})
-          body: |
-            An unsigned build of Telegram for iOS ${{ env.APP_VERSION }} (${{ env.BUILD_NUMBER }})
-          draft: false
-          prerelease: false
-
-      - name: Upload Release IPA
-        id: upload-release-ipa 
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: /Users/Shared/telegram-ios/build/artifacts/Telegram.ipa
-          asset_name: Telegram.ipa
-          asset_content_type: application/zip
-
-      - name: Upload Release DSYM
-        id: upload-release-dsym 
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: /Users/Shared/telegram-ios/build/artifacts/Telegram.DSYMs.zip
-          asset_name: Telegram.DSYMs.zip
-          asset_content_type: application/zip
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="build-$BUILD_NUMBER"
+          gh release delete "$TAG" --yes >/dev/null 2>&1 || true
+          gh release create "$TAG" "build/artifacts/Telegram-unsigned.ipa" \
+            --title "Telegram $BUILD_NUMBER (unsigned)" \
+            --notes "未签名 IPA。文件：Telegram-unsigned.ipa。用「全能签」或 SideStore 自签安装。"
+          URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/Telegram-unsigned.ipa"
+          echo "### 构建完成" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "下载地址：$URL" >> "$GITHUB_STEP_SUMMARY"
+          echo "下载地址：$URL"
