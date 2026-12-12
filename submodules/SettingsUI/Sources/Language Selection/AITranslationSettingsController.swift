@@ -14,9 +14,9 @@ private struct AITranslationSettingsEntry: ItemListNodeEntry {
     let section: ItemListSectionId
     let stableId: Int32
     let signature: String
-    let generate: () -> ItemListItem
+    let generate: () -> ListViewItem
 
-    func item() -> ItemListItem {
+    func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
         return self.generate()
     }
 
@@ -73,7 +73,7 @@ private func aiTranslationSettingsEntries(presentationData: PresentationData, co
     var entries: [AITranslationSettingsEntry] = []
     var index: Int32 = 0
 
-    func append(_ signature: String, _ section: AITranslationSettingsSection, _ generate: @escaping () -> ItemListItem) {
+    func append(_ signature: String, _ section: AITranslationSettingsSection, _ generate: @escaping () -> ListViewItem) {
         entries.append(AITranslationSettingsEntry(section: section.rawValue, stableId: index, signature: signature, generate: generate))
         index += 1
     }

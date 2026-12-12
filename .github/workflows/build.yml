@@ -111,6 +111,14 @@ jobs:
           print(open("build-system/ci-configuration.json").read())
           PY
 
+      - name: 恢复 Bazel 编译缓存
+        uses: actions/cache@v4
+        with:
+          path: /tmp/bazel-disk-cache
+          key: bazel-cache-${{ github.run_id }}
+          restore-keys: |
+            bazel-cache-
+
       - name: 编译（约 1 小时）
         run: |
           set -euo pipefail
@@ -122,7 +130,7 @@ jobs:
           python3 -u build-system/Make/Make.py \
             --overrideXcodeVersion \
             --bazelUserRoot=/private/var/tmp/_bazel_telegram \
-            --cacheDir="$RUNNER_TEMP/telegram-bazel-cache" \
+            --cacheDir=/tmp/bazel-disk-cache \
             build \
             --configurationPath=build-system/ci-configuration.json \
             --codesigningInformationPath=build-system/fake-codesigning \
