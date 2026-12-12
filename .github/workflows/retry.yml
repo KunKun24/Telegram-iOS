@@ -1,0 +1,41 @@
+name: Retry queued builds
+
+# 目的：GitHub 免费 macOS 机器经常“排队 15 分钟直接取消”。
+# 本工作流在构建结束（含被取消）后自动检查：如果取消原因是“没拿到机器”，
+# 就在 GitHub 服务端直接 rerun，不依赖本地进程，直到拿到机器为止。
+
+on:
+  workflow_run:
+    workflows: ["Build Telegram-iOS (unsigned IPA)"]
+    types: [completed]
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  retry:
+    if: github.event.workflow_run.conclusion == 'cancelled' || github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 若无任何步骤执行（纯排队取消）则自动重跑
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -euo pipefail
+          if [ "$ATTEMPT" -ge 40 ]; then
+            echo "已重试 $ATTEMPT 次，停止，避免无限循环。"
+            exit 0
+          fi
+          STEPS=$(gh api "repos/${{ github.repository }}/actions/runs/${RUN_ID}/jobs" \
+            --jq '[.jobs[].steps[]] | length' 2>/dev/null || echo 0)
+          echo "该次运行已执行的步骤数: $STEPS (attempt=$ATTEMPT)"
+          if [ "$STEPS" -eq 0 ]; then
+            echo "排队未拿到机器 → 自动重跑"
+            gh api -X POST "repos/${{ github.repository }}/actions/runs/${RUN_ID}/rerun"
+          else
+            echo "有步骤执行过 → 属于代码/编译问题，不自动重跑"
+          fi
