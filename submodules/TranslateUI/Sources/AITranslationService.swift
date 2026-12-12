@@ -62,40 +62,22 @@ public final class AITranslationService: ExperimentalInternalTranslationService 
         guard fallbackEnabled, let context = self.accountContext else {
             return .single(nil)
         }
-        var ids: [EngineMessage.Id] = []
-        for item in items {
-            guard let id = item.0 as? EngineMessage.Id else {
-                return .single(nil)
-            }
-            ids.append(id)
+        let texts: [(String, [MessageTextEntity])] = items.map { item in
+            return (item.1, [])
         }
-        guard !ids.isEmpty else {
+        return context.engine.messages.translate(texts: texts, toLang: toLang)
+        |> map { results -> [AnyHashable: String]? in
+            guard results.count == items.count else {
+                return nil
+            }
+            var output: [AnyHashable: String] = [:]
+            for i in 0 ..< items.count {
+                output[items[i].0] = results[i].0
+            }
+            return output
+        }
+        |> `catch` { _ -> Signal<[AnyHashable: String]?, NoError> in
             return .single(nil)
-        }
-        let request: Signal<Void, NoError> = context.engine.messages.translateMessages(messageIds: ids, fromLang: nil, toLang: toLang, enableLocalIfPossible: false)
-        |> map { _ -> Void in
-            return ()
-        }
-        |> `catch` { _ -> Signal<Void, NoError> in
-            return .single(())
-        }
-        return request
-        |> mapToSignal { _ -> Signal<[AnyHashable: String]?, NoError> in
-            return context.account.postbox.transaction { transaction -> [AnyHashable: String]? in
-                var output: [AnyHashable: String] = [:]
-                for id in ids {
-                    guard let message = transaction.getMessage(id) else {
-                        continue
-                    }
-                    if let attribute = message.attributes.first(where: { $0 is TranslationMessageAttribute }) as? TranslationMessageAttribute, attribute.toLang == toLang {
-                        output[id] = attribute.text
-                    }
-                }
-                if output.isEmpty {
-                    return nil
-                }
-                return output
-            }
         }
     }
 }
