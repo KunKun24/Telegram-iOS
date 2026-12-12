@@ -62,31 +62,40 @@ public final class AITranslationService: ExperimentalInternalTranslationService 
         guard fallbackEnabled, let context = self.accountContext else {
             return .single(nil)
         }
-        var apiTexts: [Api.TextWithEntities] = []
-        apiTexts.reserveCapacity(items.count)
+        var ids: [EngineMessage.Id] = []
         for item in items {
-            apiTexts.append(.textWithEntities(.init(text: item.1, entities: [])))
+            guard let id = item.0 as? EngineMessage.Id else {
+                return .single(nil)
+            }
+            ids.append(id)
         }
-        let targetItems = items
-        return context.account.network.request(Api.functions.messages.translateText(flags: 1 << 1, peer: nil, id: nil, text: apiTexts, toLang: toLang, tone: nil))
-        |> map { result -> [AnyHashable: String]? in
-            guard case let .translateResult(data) = result else {
-                return nil
-            }
-            var output: [AnyHashable: String] = [:]
-            let results = data.result
-            for (index, item) in results.enumerated() where index < targetItems.count {
-                if case let .textWithEntities(value) = item {
-                    output[targetItems[index].0] = value.text
-                }
-            }
-            if output.isEmpty {
-                return nil
-            }
-            return output
-        }
-        |> `catch` { _ -> Signal<[AnyHashable: String]?, NoError> in
+        guard !ids.isEmpty else {
             return .single(nil)
+        }
+        let request: Signal<Void, NoError> = context.engine.messages.translateMessages(messageIds: ids, fromLang: nil, toLang: toLang, enableLocalIfPossible: false)
+        |> map { _ -> Void in
+            return ()
+        }
+        |> `catch` { _ -> Signal<Void, NoError> in
+            return .single(())
+        }
+        return request
+        |> mapToSignal { _ -> Signal<[AnyHashable: String]?, NoError> in
+            return context.account.postbox.transaction { transaction -> [AnyHashable: String]? in
+                var output: [AnyHashable: String] = [:]
+                for id in ids {
+                    guard let message = transaction.getMessage(id) else {
+                        continue
+                    }
+                    if let attribute = message.attributes.first(where: { $0 is TranslationMessageAttribute }) as? TranslationMessageAttribute, attribute.toLang == toLang {
+                        output[id] = attribute.text
+                    }
+                }
+                if output.isEmpty {
+                    return nil
+                }
+                return output
+            }
         }
     }
 }
