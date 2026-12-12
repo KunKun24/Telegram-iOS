@@ -57,8 +57,20 @@ jobs:
           text = re.sub(r"url\s*=\s*\.\./", "url = https://github.com/TelegramMessenger/", text)
           open(path, "w", encoding="utf-8").write(text)
           PY
-          git submodule sync --recursive
-          git submodule update --init --recursive
+          git config --global http.postBuffer 524288000
+          git config --global http.lowSpeedLimit 0
+          git config --global http.lowSpeedTime 999999
+          for attempt in 1 2 3 4; do
+            echo "== 子模块同步第 $attempt 次 =="
+            if git submodule sync --recursive && git submodule update --init --recursive --jobs 1; then
+              break
+            fi
+            if [ "$attempt" = "4" ]; then
+              echo "::error::子模块拉取失败（多为 GitHub 网络抖动，重跑即可）"
+              exit 1
+            fi
+            sleep 15
+          done
           echo "子模块数量：$(git submodule status --recursive | wc -l)"
 
       - name: 选择 Xcode
