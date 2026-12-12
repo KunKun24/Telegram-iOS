@@ -18,7 +18,7 @@ permissions:
 jobs:
   build:
     # macos-26 = 云端 Mac，免费仓库额度不限
-    runs-on: macos-26
+    runs-on: xcode-27
     # 全量 Bazel 构建约 1 小时，给足 5 小时上限
     timeout-minutes: 300
     env:
