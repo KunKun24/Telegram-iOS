@@ -687,9 +687,15 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             networkEngineFactory: RustNetworkEngineFactory()
         )
         
-        guard let appGroupUrl = maybeAppGroupUrl else {
-            self.mainWindow?.presentNative(UIAlertController(title: nil, message: "Error 2", preferredStyle: .alert))
-            return true
+        // Self-signed builds (QuanNengQian / SideStore / 全能签) cannot obtain an App Group
+        // container because a personal provisioning profile does not grant
+        // com.apple.security.application-groups. Fall back to the app's own Documents
+        // directory so the app can still launch and store its data.
+        let appGroupUrl: URL
+        if let resolvedAppGroupUrl = maybeAppGroupUrl {
+            appGroupUrl = resolvedAppGroupUrl
+        } else {
+            appGroupUrl = URL(fileURLWithPath: NSSearchPathForDirectoriesInDomains(.documentDirectory, .userDomainMask, true)[0], isDirectory: true)
         }
         
         var isDebugConfiguration = false
